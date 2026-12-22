@@ -1,109 +1,78 @@
 # wiraq
 
-wiraq: point it at your URLs, get a list of encode lint findings, nothing more.
+Semantic version bump tool: wiraq reads your commit messages since the last tag and tells you what the next release number should be.
 
-wiraq - encode lint for URLs, in Python
+## Convention it expects
 
+Subjects start with a type, as in `feat:`, `fix:` or `docs:`. An exclamation mark after the type, or a `BREAKING CHANGE:` footer, marks an incompatible change. Anything else is listed as unclassified so you can decide.
 
-## Documentation
-
-- [Usage guide](./USAGE.md): commands, flags and exit codes
-- [Design notes](./DESIGN.md): scope and the decisions behind the output format
-- [FAQ](./FAQ.md): common questions about encode lint
-- [Changelog](./CHANGELOG.md): what changed in each release
-- [Examples](./EXAMPLES.md): sample inputs and the reports they produce
-- [Releases](https://github.com/gomyx/wiraq/releases) and [wiki](https://github.com/gomyx/wiraq/wiki)
-
-## Motivation
-
-It is easy to assume this is solved. It is not: query parameter order is not significant to most servers but breaks naive caching, while percent-encoding is case-insensitive in hex digits but many tools compare bytes.
-
-## Getting it
+## Everyday use
 
 ```sh
-pip install git+https://github.com/gomyx/wiraq
+wiraq next
 ```
 
-Single file, standard library only. Works on Python 3.10 or newer.
+```
+last tag   v2.7.3
+commits    19
+breaking   0
+features   2   -> minor
+fixes      9
+other      8
+next       v2.8.0
+```
 
-## Running it
+`wiraq next --why` names the commit that forced the level, which settles most arguments quickly.
+
+## Writing the release
 
 ```sh
-python -m wiraq sample.url
+wiraq apply --changelog NOTES.md
 ```
 
-From code:
+This updates the version string in the files you configure, prepends a section to the notes and creates an annotated tag. Nothing is pushed. Read the diff, then push when satisfied.
 
-```python
-from main import run
+## Configuration
 
-code = run(["--fail-fast", "sample.url"])
-raise SystemExit(code)
-```
-
-Exit codes: 0 clean, 1 findings, 2 unreadable input.
-
-## Flags
-
-| Option | Effect |
-|---|---|
-| `--fail-fast` | stop at the first finding |
-| `--silent` | suppress output; rely on the exit code |
-| `-` | read from stdin |
-
-## What it catches
-
-- A path of /a/../b normalizes to /b, which some proxies skip.
-- The WHATWG URL standard and RFC 3986 parse some inputs differently.
-- Default ports (80, 443) are usually dropped in canonical form.
-- Internationalized domain names are compared in punycode form.
-
-## Questions
-
-**Does it work in pipelines?**
-That is the main use. Check the exit code, or parse the ndjson.
-
-**How big can inputs be?**
-Inputs are processed URL by URL, so size is bounded by disk, not memory.
-
-**Will it modify my URLs?**
-No. `--write` creates a separate file and leaves the original alone.
-
-
-## Known gaps
-
-Malformed URLs are flagged, not repaired.
-
-## Helping out
-
-Bug reports with a tiny reproducing URL get fixed first.
-
-## Notes on URLs
-
-Query parameter order is not significant to most servers but breaks naive caching. Percent-encoding is case-insensitive in hex digits but many tools compare bytes. A path of /a/../b normalizes to /b, which some proxies skip. The WHATWG URL standard and RFC 3986 parse some inputs differently. Default ports (80, 443) are usually dropped in canonical form. Internationalized domain names are compared in punycode form.
-
-## Sample output
+`wiraq.ini` lives at the repository root:
 
 ```
-wiraq [note] URL #1: query parameter order is not significant to most servers but
-wiraq [pass] URL #2: percent-encoding is case-insensitive in hex digits but many 
-wiraq [note] URL #3: a path of /a/../b normalizes to /b, which some proxies skip
-wiraq [pass] URL #4: the WHATWG URL standard and RFC 3986 parse some inputs diffe
-wiraq [repair] URL #5: default ports (80, 443) are usually dropped in canonical for
-wiraq [repair] URL #6: internationalized domain names are compared in punycode form
-wiraq [pass] URL #7: query parameter order is not significant to most servers but
-wiraq [pass] URL #8: percent-encoding is case-insensitive in hex digits but many 
-wiraq [repair] URL #9: a path of /a/../b normalizes to /b, which some proxies skip
+[files]
+package.json = "version": "{v}"
+src/about.py = VERSION = "{v}"
+[levels]
+perf = patch
+deps = patch
 ```
 
-## Tests
+Each entry under files is a template. If the text around `{v}` is not found exactly once, wiraq stops before touching anything, because replacing the wrong string is worse than doing nothing.
 
-Each rule has a fixture under tests/ and an expected report; the runner diffs them exactly. A fixed bug gets a new fixture.
+## Before version one
 
-## Choices made
+While the major number is zero, a breaking change raises the minor number and a feature raises the patch number. Pass `--stable` on the release where you want to declare 1.0.0.
 
-Strict by default, with flags to loosen. Findings go to stdout, diagnostics to stderr. Output is ordered and reproducible.
+## Release candidates
 
-## History
+`wiraq next --pre rc` yields `v2.8.0-rc.1`, then `rc.2` on the following run. Dropping the flag promotes the same base number to a final release. Ordering follows the specification, so `rc.10` sorts after `rc.9`.
 
-- v0.1.0: initial tagged release.
+## Install
+
+A single Go binary; `go build` is enough. It shells out to `git` for history and reads nothing else.
+
+## Monorepos
+
+`--path services/billing --prefix billing/v` limits the commits to one folder and uses its own tag series. Run it once per component. A commit that touches two folders counts for both.
+
+## When it gets it wrong
+
+The tool trusts what authors wrote. A breaking change labelled `fix:` produces a patch release and an unhappy downstream. Override with `--level major`, and consider a commit message hook so the label is checked while the author still remembers what they did. Squash merges keep only the pull request title, so make sure that title carries the right type.
+
+## Exit status
+
+0 when a next version exists, 4 when there is nothing to release, 1 for configuration mistakes.
+
+## Previewing the notes
+
+`wiraq notes` prints the pending section without writing it. Entries are grouped under breaking changes, features and fixes, each with its short hash and author. Breaking entries carry the full footer text, since the one line subject seldom tells users what to change. Reading this before a release is also the quickest way to spot a vague subject while you can still ask its author what it meant.
+
+If two people tag at once, the second push is rejected by git itself. Delete the local tag, pull and run the command again; the calculation is repeatable from history alone.
